@@ -4,6 +4,46 @@ Automate a first-pass code review of GitHub PRs on your local machine using Clau
 
 **Why run this locally instead of as an API bot?** A local Claude Code session has access to your filesystem, MCP servers, and personalized Claude configuration (CLAUDE.md hierarchy, skills, memory). That context produces reviews aligned with actual team conventions — more useful than a bot running inside GitHub Actions or on a remote server.
 
+```mermaid
+ flowchart TD
+      Start([launchd<br/>5分ごとに起動]) --> Poll[poll.sh]
+      Poll --> List["設定済みリポジトリから<br/>gh pr list --label
+  で取得"]
+      List --> Filter{"新規 PR?<br/>(head SHA で重複除去 /<br/>自分の PR
+  は除外)"}
+      Filter -->|No| Skip([スキップ])
+      Filter -->|Yes| Headless["Claude Code
+  をヘッドレス起動<br/>ローカルリポジトリで実行"]
+
+      subgraph Review ["Claude による1次レビュー生成"]
+          direction TB
+          R1["リポジトリ規約を読む<br/>(CLAUDE.md / lint 設定 / README
+  等)"]
+          R2["gh pr view / gh pr diff で<br/>PR 本文と差分を取得"]
+
+  R3["ローカル作業ツリーから<br/>変更前コード・関連ファイルを読む"]
+          R4["reviews/&lt;repo&gt;-pr&lt;N&gt;.md に<br/>Markdown
+  でレビューを書き込む"]
+          R1 --> R2 --> R3 --> R4
+      end
+
+      Headless --> Review
+      Review -. オプション .-> Slack["Slack MCP 経由で<br/>DM 通知"]
+      Review --> State["state.json を更新<br/>(reviewed に org/repo#N@SHA
+  を追加)"]
+      State --> Build["build-index.sh で<br/>index.html を再生成"]
+      Build --> Dash["ローカルダッシュボード<br/>http://127.0.0.1:8477"]
+      Dash --> User((("レビュアーが<br/>ブラウザで閲覧")))
+      User --> Actions{"ダッシュボード操作"}
+      Actions -->|完了| Done["state.completed
+  に追加<br/>(アーカイブ表示)"]
+      Actions -->|再レビュー| Reset["state から削除"]
+      Reset -. 次の tick で再実行 .-> Start
+
+      NewCommit["PR 作成者が<br/>新しいコミットを push"] -. head SHA
+  が変わる → 次 tick で再レビュー .-> Start
+```
+
 ## Requirements
 
 - macOS (uses launchd)
